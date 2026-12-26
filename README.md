@@ -65,7 +65,7 @@ git clone https://github.com/Kumaraguru27/AI-based-machine-predictive-maintenanc
 ```bash
 cd backend
 pip install -r requirements.txt
-uvicorn main:app --reload
+python -m uvicorn main:app --reload
 ```
 
 ### 3. Frontend Setup
