@@ -1,98 +1,157 @@
-# PredictAI – AI-Based Predictive Maintenance System
+🚀 PredictAI – AI-Based Machine Predictive Maintenance System
 
-An AI-powered predictive maintenance web application designed to predict potential machine failures using machine operating parameters.
+Predict Before Failure. Prevent Downtime. Improve Machine Reliability.
 
-## Project Overview
+PredictAI is an AI-powered predictive maintenance web application designed to identify potential machine failures using machine operating parameters. It combines Machine Learning, React, and FastAPI to provide machine health predictions through an interactive dashboard.
 
-PredictAI helps monitor machine conditions and identify potential maintenance requirements using Machine Learning.
+📌 Project Overview
 
-The application provides a web-based dashboard where users can enter machine sensor values and receive prediction results.
+Traditional maintenance often depends on fixed schedules or manual inspections. PredictAI aims to identify potential machine issues earlier by analyzing sensor inputs and predicting whether maintenance may be required.
 
-## Features
+Users can enter machine operating parameters and receive prediction results, possible failure reasons, and recommended maintenance actions.
 
-- User Registration and Login
-- Forgot Password and OTP Verification
-- Machine Health Prediction
-- Sensor Parameter Monitoring
-- Prediction History
-- Analytics Dashboard
-- CSV Export
-- Dark Mode
+✨ Key Features
 
-## Technologies Used
+- AI-based machine failure prediction
+- Machine health monitoring dashboard
+- Temperature, vibration, pressure, and operating-hours analysis
+- Failure reason identification
+- Recommended maintenance actions
+- User registration and login
+- Forgot password with OTP verification
+- Prediction history
+- Analytics dashboard
+- CSV report export
+- Light and Dark Mode
 
-### Frontend
-- React.js
-- JavaScript
-- CSS
-- Vite
+🛠️ Technologies Used
 
-### Backend
-- Python
-- FastAPI
-- REST API
+Category| Technologies
+Frontend| React.js, JavaScript, CSS, Vite
+Backend| Python, FastAPI, REST API
+Machine Learning| Scikit-learn, Random Forest
+Data Processing| Pandas, NumPy
+Model Storage| Joblib / Pickle
+Database| SQLite
+Version Control| Git, GitHub
 
-### Machine Learning
-- Predictive Maintenance Model
+📊 Input Parameters
 
-## Input Parameters
+The system uses four machine operating parameters:
 
-- Temperature
-- Vibration
-- Pressure
-- Operating Hours
+Parameter| Description
+Temperature| Machine operating temperature
+Vibration| Machine vibration level
+Pressure| Operating pressure
+Operating Hours| Total machine operating hours
 
-## Project Structure
+⚙️ System Architecture
 
-```text
-PredictAI/
-├── .vscode/
+User
+  |
+  v
+React Frontend
+  |
+  v
+FastAPI Backend
+  |
+  v
+Machine Learning Model
+  |
+  v
+Prediction & Failure Analysis
+  |
+  v
+Dashboard Results
+
+📂 Project Structure
+
+AI-based-machine-predictive-maintenance/
+│
 ├── backend/
+│   ├── main.py
+│   ├── train.py
+│   ├── model.py
+│   ├── model.pkl
+│   └── requirements.txt
+│
 ├── frontend/
+│   └── Frontend Application
+│
+├── .gitignore
 └── README.md
-```
 
-## Installation and Execution
+🚀 Installation and Execution
 
-### 1. Clone the repository
+1. Clone the Repository
 
-```bash
 git clone https://github.com/Kumaraguru27/AI-based-machine-predictive-maintenance.git
-```
 
-### 2. Backend Setup
+cd AI-based-machine-predictive-maintenance
 
-```bash
+2. Backend Setup
+
 cd backend
+
+Install dependencies:
+
 pip install -r requirements.txt
+
+Start the FastAPI server:
+
 python -m uvicorn main:app --reload
-```
 
-### 3. Frontend Setup
+Backend API:
 
-Open another terminal:
+http://127.0.0.1:8000
 
-```bash
-cd frontend
-cd .\*-template
+API documentation:
+
+http://127.0.0.1:8000/docs
+
+3. Frontend Setup
+
+Open a new terminal and navigate to the frontend application folder (the folder containing "package.json").
+
+Install dependencies:
+
 npm install
+
+Start the development server:
+
 npm run dev
-```
 
 Open the local URL displayed by Vite in your browser.
 
-## Future Enhancements
+🔍 Prediction Workflow
 
-- Cloud Deployment
-- Real-Time IoT Sensor Integration
-- Database Integration
-- Advanced Machine Learning Models
-- Automated Maintenance Alerts
+1. User logs into the application.
+2. User enters machine sensor parameters.
+3. Frontend sends input data to the FastAPI backend.
+4. Backend processes the input using the trained ML model and prediction logic.
+5. System generates the prediction result.
+6. Dashboard displays machine health status, possible failure reasons, and recommended actions.
 
-## Developer
+🎯 Project Objectives
 
-Developed as an AI and Machine Learning project.
+- Identify potential machine failures early.
+- Reduce unexpected machine downtime.
+- Support data-driven maintenance decisions.
+- Demonstrate practical integration of Machine Learning with web development.
+
+🔮 Future Enhancements
+
+- Real-time IoT sensor integration.
+- Cloud deployment.
+- Live machine monitoring.
+- Advanced predictive analytics.
+- Automated maintenance notifications.
+- Model performance monitoring.
+
+👨‍💻 Developer
+
+Developed as an AI and Machine Learning project using React, Python, FastAPI, and Machine Learning.
 
 ---
 
-**PredictAI – Predict Before Failure.**
+PredictAI – Predict Before Failure.
