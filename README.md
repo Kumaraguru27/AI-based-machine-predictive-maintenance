@@ -74,6 +74,7 @@ Open another terminal:
 
 ```bash
 cd frontend
+cd .\*-template
 npm install
 npm run dev
 ```
