@@ -1,3 +1,4 @@
+
 import { useState, useEffect } from "react";
 import "./App.css";
 
@@ -15,15 +16,17 @@ function App() {
 
   const [history, setHistory] = useState(() => {
     try {
-      const savedHistory = localStorage.getItem("predictionHistory");
-      return savedHistory ? JSON.parse(savedHistory) : [];
+      return JSON.parse(localStorage.getItem("predictionHistory")) || [];
     } catch {
       return [];
     }
   });
 
   const [lastPredictionTime, setLastPredictionTime] = useState(null);
-  const [darkMode, setDarkMode] = useState(false);
+
+  const [darkMode, setDarkMode] = useState(
+    () => localStorage.getItem("predictAI_darkMode") === "true"
+  );
 
   const [isLoggedIn, setIsLoggedIn] = useState(
     () => localStorage.getItem("predictAI_loggedIn") === "true"
@@ -48,6 +51,16 @@ function App() {
     localStorage.setItem("predictionHistory", JSON.stringify(history));
   }, [history]);
 
+  useEffect(() => {
+    localStorage.setItem("predictAI_darkMode", String(darkMode));
+  }, [darkMode]);
+
+  const isHealthy =
+    result && result !== "error" && Number(result.prediction) === 0;
+
+  const needsMaintenance =
+    result && result !== "error" && Number(result.prediction) === 1;
+
   const healthyCount = history.filter(
     (item) => Number(item.prediction) === 0
   ).length;
@@ -56,31 +69,21 @@ function App() {
     (item) => Number(item.prediction) === 1
   ).length;
 
-  const healthPercentage =
-    history.length === 0
-      ? 0
-      : Math.round((healthyCount / history.length) * 100);
-
-  const isHealthy =
-    result !== null && result !== "error" && Number(result) === 0;
-
-  const needsMaintenance =
-    result !== null && result !== "error" && Number(result) === 1;
+  const healthPercentage = history.length
+    ? Math.round((healthyCount / history.length) * 100)
+    : 0;
 
   const clearHistory = () => {
-    const confirmed = window.confirm(
-      "Are you sure you want to clear all prediction history?"
-    );
-
-    if (confirmed) {
+    if (window.confirm("Are you sure you want to clear all prediction history?")) {
       setHistory([]);
+      setResult(null);
       setLastPredictionTime(null);
       localStorage.removeItem("predictionHistory");
     }
   };
 
   const downloadCSV = () => {
-    if (history.length === 0) {
+    if (!history.length) {
       alert("No prediction history to download!");
       return;
     }
@@ -92,6 +95,8 @@ function App() {
       "Pressure",
       "Operating Hours",
       "Prediction",
+      "Failure Reasons",
+      "Recommendations",
     ];
 
     const escapeCSV = (value) =>
@@ -103,29 +108,29 @@ function App() {
       item.vibration,
       item.pressure,
       item.operatingHours,
-      Number(item.prediction) === 0
-        ? "Healthy"
-        : "Maintenance Required",
+      Number(item.prediction) === 0 ? "Healthy" : "Maintenance Required",
+      (item.reasons || []).join("; "),
+      (item.recommendations || []).join("; "),
     ]);
 
-    const csvContent = [
+    const csv = [
       headers.map(escapeCSV).join(","),
       ...rows.map((row) => row.map(escapeCSV).join(",")),
     ].join("\n");
 
-    const blob = new Blob([csvContent], {
+    const blob = new Blob([csv], {
       type: "text/csv;charset=utf-8;",
     });
 
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-
     link.href = url;
-    link.download = "prediction_history.csv";
+    link.download = "PredictAI_Prediction_History.csv";
     link.click();
-
     URL.revokeObjectURL(url);
   };
+
+  // MACHINE PREDICTION
 
   const predict = async () => {
     if (
@@ -145,8 +150,10 @@ function App() {
       Number(operatingHours),
     ];
 
-    if (values.some((value) => !Number.isFinite(value))) {
-      alert("Please enter valid numerical sensor values!");
+    if (
+      values.some((value) => !Number.isFinite(value) || value < 0)
+    ) {
+      alert("Please enter valid positive sensor values!");
       return;
     }
 
@@ -174,27 +181,36 @@ function App() {
       }
 
       if (data.prediction === undefined || data.prediction === null) {
-        throw new Error("Invalid prediction response from backend.");
+        throw new Error("Invalid prediction response.");
       }
 
-      const prediction = data.prediction;
       const predictionTime = new Date().toLocaleString();
 
-      setResult(prediction);
+      const completeResult = {
+        ...data,
+        prediction: Number(data.prediction),
+        reasons: Array.isArray(data.reasons) ? data.reasons : [],
+        recommendations: Array.isArray(data.recommendations)
+          ? data.recommendations
+          : [],
+      };
 
-      setHistory((previousHistory) => [
-        ...previousHistory,
+      setResult(completeResult);
+      setLastPredictionTime(predictionTime);
+
+      setHistory((previous) => [
+        ...previous,
         {
           temperature: values[0],
           vibration: values[1],
           pressure: values[2],
           operatingHours: values[3],
-          prediction,
+          prediction: completeResult.prediction,
+          reasons: completeResult.reasons,
+          recommendations: completeResult.recommendations,
           time: predictionTime,
         },
       ]);
-
-      setLastPredictionTime(predictionTime);
     } catch (error) {
       console.error("Prediction error:", error);
       setResult("error");
@@ -203,6 +219,8 @@ function App() {
       setLoading(false);
     }
   };
+
+  // SIGNUP
 
   const handleSignup = async () => {
     if (
@@ -229,9 +247,7 @@ function App() {
     try {
       const response = await fetch(`${API_URL}/signup`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: signupName.trim(),
           username: signupUsername.trim(),
@@ -251,19 +267,19 @@ function App() {
 
       setLoginUsername(signupUsername.trim());
       setLoginPassword("");
-
       setSignupName("");
       setSignupUsername("");
       setSignupEmail("");
       setSignupPassword("");
       setSignupConfirmPassword("");
-
       setAuthPage("login");
     } catch (error) {
-      console.error("Signup error:", error);
+      console.error(error);
       alert("Backend server is not running!");
     }
   };
+
+  // LOGIN
 
   const handleLogin = async () => {
     if (!loginUsername.trim() || !loginPassword) {
@@ -274,9 +290,7 @@ function App() {
     try {
       const response = await fetch(`${API_URL}/login`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           username: loginUsername.trim(),
           password: loginPassword,
@@ -295,10 +309,12 @@ function App() {
       setActivePage("dashboard");
       setLoginPassword("");
     } catch (error) {
-      console.error("Login error:", error);
-      alert("Unable to connect to backend. Please start FastAPI.");
+      console.error(error);
+      alert("Unable to connect to backend. Start FastAPI.");
     }
   };
+
+  // FORGOT PASSWORD
 
   const handleForgotPassword = async () => {
     if (!forgotEmail.trim()) {
@@ -309,12 +325,8 @@ function App() {
     try {
       const response = await fetch(`${API_URL}/forgot-password`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          email: forgotEmail.trim(),
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: forgotEmail.trim() }),
       });
 
       const data = await response.json();
@@ -327,10 +339,12 @@ function App() {
       alert("OTP sent to your registered email!");
       setAuthPage("otp");
     } catch (error) {
-      console.error("Forgot password error:", error);
+      console.error(error);
       alert("Unable to connect to backend!");
     }
   };
+
+  // RESET PASSWORD
 
   const handleResetPassword = async () => {
     if (!otp.trim() || !newPassword) {
@@ -351,9 +365,7 @@ function App() {
     try {
       const response = await fetch(`${API_URL}/reset-password`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email: forgotEmail.trim(),
           otp: otp.trim(),
@@ -377,7 +389,7 @@ function App() {
       setNewPassword("");
       setForgotEmail("");
     } catch (error) {
-      console.error("Reset password error:", error);
+      console.error(error);
       alert("Unable to connect to backend!");
     }
   };
@@ -389,205 +401,229 @@ function App() {
     setLoginPassword("");
   };
 
+  // REUSABLE REASON AND RECOMMENDATION DISPLAY
+
+  const renderInsights = (reasons = [], recommendations = []) => (
+    <div className="ai-insights">
+      <h3>🔍 Failure Reasons</h3>
+
+      {reasons.length > 0 ? (
+        <ul>
+          {reasons.map((reason, index) => (
+            <li key={index}>{reason}</li>
+          ))}
+        </ul>
+      ) : (
+        <p>No failure reasons reported by the backend.</p>
+      )}
+
+      <h3>🛠️ Recommended Actions</h3>
+
+      {recommendations.length > 0 ? (
+        <ul>
+          {recommendations.map((item, index) => (
+            <li key={index}>{item}</li>
+          ))}
+        </ul>
+      ) : (
+        <p>No additional recommendations available.</p>
+      )}
+    </div>
+  );
+
   return (
     <>
       {!isLoggedIn ? (
-        authPage === "login" ? (
-          <div className="auth-page">
-            <div className="auth-card">
-              <div className="auth-logo">⚙️</div>
-
-              <h1>Welcome to PredictAI</h1>
-              <p>AI Powered Predictive Maintenance System</p>
-
-              <div className="auth-form">
-                <label>Username</label>
-                <input
-                  type="text"
-                  placeholder="Enter username"
-                  value={loginUsername}
-                  onChange={(e) => setLoginUsername(e.target.value)}
-                />
-
-                <label>Password</label>
-                <input
-                  type="password"
-                  placeholder="Enter password"
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleLogin();
-                  }}
-                />
-
-                <button className="auth-btn" onClick={handleLogin}>
-                  🔐 Login
-                </button>
-
-                <button
-                  className="text-btn"
-                  onClick={() => setAuthPage("forgot")}
-                >
-                  Forgot Password?
-                </button>
-
-                <p className="auth-switch">
-                  Don't have an account?
-                  <button
-                    className="text-btn signup-link"
-                    onClick={() => setAuthPage("signup")}
-                  >
-                    Create Account
-                  </button>
-                </p>
-              </div>
+        <div className="auth-page">
+          <div className="auth-card">
+            <div className="auth-logo">
+              {authPage === "signup" ? "⚙️" : "🔐"}
             </div>
-          </div>
-        ) : authPage === "signup" ? (
-          <div className="auth-page">
-            <div className="auth-card">
-              <div className="auth-logo">⚙️</div>
 
-              <h1>Create Account</h1>
-              <p>Join PredictAI</p>
+            {authPage === "login" && (
+              <>
+                <h1>Welcome to PredictAI</h1>
+                <p>AI Powered Predictive Maintenance System</p>
 
-              <div className="auth-form">
-                <label>Full Name</label>
-                <input
-                  type="text"
-                  placeholder="Enter your name"
-                  value={signupName}
-                  onChange={(e) => setSignupName(e.target.value)}
-                />
+                <div className="auth-form">
+                  <label>Username</label>
+                  <input
+                    value={loginUsername}
+                    onChange={(e) => setLoginUsername(e.target.value)}
+                    placeholder="Enter username"
+                  />
 
-                <label>Username</label>
-                <input
-                  type="text"
-                  placeholder="Choose username"
-                  value={signupUsername}
-                  onChange={(e) => setSignupUsername(e.target.value)}
-                />
+                  <label>Password</label>
+                  <input
+                    type="password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="Enter password"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleLogin();
+                    }}
+                  />
 
-                <label>Email</label>
-                <input
-                  type="email"
-                  placeholder="Enter your email"
-                  value={signupEmail}
-                  onChange={(e) => setSignupEmail(e.target.value)}
-                />
+                  <button className="auth-btn" onClick={handleLogin}>
+                    🔐 Login
+                  </button>
 
-                <label>Password</label>
-                <input
-                  type="password"
-                  placeholder="Create password"
-                  value={signupPassword}
-                  onChange={(e) => setSignupPassword(e.target.value)}
-                />
-
-                <label>Confirm Password</label>
-                <input
-                  type="password"
-                  placeholder="Confirm password"
-                  value={signupConfirmPassword}
-                  onChange={(e) =>
-                    setSignupConfirmPassword(e.target.value)
-                  }
-                />
-
-                <button className="auth-btn" onClick={handleSignup}>
-                  📝 Create Account
-                </button>
-
-                <p className="auth-switch">
-                  Already have an account?
                   <button
-                    className="text-btn signup-link"
+                    className="text-btn"
+                    onClick={() => setAuthPage("forgot")}
+                  >
+                    Forgot Password?
+                  </button>
+
+                  <p className="auth-switch">
+                    Don't have an account?
+                    <button
+                      className="text-btn signup-link"
+                      onClick={() => setAuthPage("signup")}
+                    >
+                      Create Account
+                    </button>
+                  </p>
+                </div>
+              </>
+            )}
+
+            {authPage === "signup" && (
+              <>
+                <h1>Create Account</h1>
+                <p>Join PredictAI</p>
+
+                <div className="auth-form">
+                  <label>Full Name</label>
+                  <input
+                    value={signupName}
+                    onChange={(e) => setSignupName(e.target.value)}
+                    placeholder="Enter your name"
+                  />
+
+                  <label>Username</label>
+                  <input
+                    value={signupUsername}
+                    onChange={(e) => setSignupUsername(e.target.value)}
+                    placeholder="Choose username"
+                  />
+
+                  <label>Email</label>
+                  <input
+                    type="email"
+                    value={signupEmail}
+                    onChange={(e) => setSignupEmail(e.target.value)}
+                    placeholder="Enter your email"
+                  />
+
+                  <label>Password</label>
+                  <input
+                    type="password"
+                    value={signupPassword}
+                    onChange={(e) => setSignupPassword(e.target.value)}
+                    placeholder="Create password"
+                  />
+
+                  <label>Confirm Password</label>
+                  <input
+                    type="password"
+                    value={signupConfirmPassword}
+                    onChange={(e) =>
+                      setSignupConfirmPassword(e.target.value)
+                    }
+                    placeholder="Confirm password"
+                  />
+
+                  <button className="auth-btn" onClick={handleSignup}>
+                    📝 Create Account
+                  </button>
+
+                  <p className="auth-switch">
+                    Already have an account?
+                    <button
+                      className="text-btn signup-link"
+                      onClick={() => setAuthPage("login")}
+                    >
+                      Login
+                    </button>
+                  </p>
+                </div>
+              </>
+            )}
+
+            {authPage === "forgot" && (
+              <>
+                <h1>Forgot Password</h1>
+                <p>Enter your registered email address</p>
+
+                <div className="auth-form">
+                  <label>Email Address</label>
+                  <input
+                    type="email"
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="Enter your email"
+                  />
+
+                  <button
+                    className="auth-btn"
+                    onClick={handleForgotPassword}
+                  >
+                    📧 Send OTP
+                  </button>
+
+                  <button
+                    className="text-btn"
                     onClick={() => setAuthPage("login")}
                   >
-                    Login
+                    ← Back to Login
                   </button>
-                </p>
-              </div>
-            </div>
+                </div>
+              </>
+            )}
+
+            {authPage === "otp" && (
+              <>
+                <h1>Verify OTP</h1>
+                <p>Enter the OTP sent to your email</p>
+
+                <div className="auth-form">
+                  <label>OTP</label>
+                  <input
+                    value={otp}
+                    maxLength={6}
+                    onChange={(e) =>
+                      setOtp(e.target.value.replace(/\D/g, ""))
+                    }
+                    placeholder="Enter 6-digit OTP"
+                  />
+
+                  <label>New Password</label>
+                  <input
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Enter new password"
+                  />
+
+                  <button
+                    className="auth-btn"
+                    onClick={handleResetPassword}
+                  >
+                    🔄 Reset Password
+                  </button>
+
+                  <button
+                    className="text-btn"
+                    onClick={() => setAuthPage("login")}
+                  >
+                    ← Back to Login
+                  </button>
+                </div>
+              </>
+            )}
           </div>
-        ) : authPage === "forgot" ? (
-          <div className="auth-page">
-            <div className="auth-card">
-              <div className="auth-logo">🔐</div>
-
-              <h1>Forgot Password</h1>
-              <p>Enter your registered email address</p>
-
-              <div className="auth-form">
-                <label>Email Address</label>
-                <input
-                  type="email"
-                  placeholder="Enter your email"
-                  value={forgotEmail}
-                  onChange={(e) => setForgotEmail(e.target.value)}
-                />
-
-                <button
-                  className="auth-btn"
-                  onClick={handleForgotPassword}
-                >
-                  📧 Send OTP
-                </button>
-
-                <button
-                  className="text-btn"
-                  onClick={() => setAuthPage("login")}
-                >
-                  ← Back to Login
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : authPage === "otp" ? (
-          <div className="auth-page">
-            <div className="auth-card">
-              <div className="auth-logo">🔐</div>
-
-              <h1>Verify OTP</h1>
-              <p>Enter the OTP sent to your email</p>
-
-              <div className="auth-form">
-                <label>OTP</label>
-                <input
-                  type="text"
-                  placeholder="Enter 6-digit OTP"
-                  maxLength={6}
-                  value={otp}
-                  onChange={(e) =>
-                    setOtp(e.target.value.replace(/\D/g, ""))
-                  }
-                />
-
-                <label>New Password</label>
-                <input
-                  type="password"
-                  placeholder="Enter new password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                />
-
-                <button
-                  className="auth-btn"
-                  onClick={handleResetPassword}
-                >
-                  🔄 Reset Password
-                </button>
-
-                <button
-                  className="text-btn"
-                  onClick={() => setAuthPage("login")}
-                >
-                  ← Back to Login
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : null
+        </div>
       ) : (
         <div className={`app ${darkMode ? "dark-mode" : ""}`}>
           <aside className="sidebar">
@@ -596,44 +632,23 @@ function App() {
             </div>
 
             <div className="menu">
-              <div
-                className={`menu-item ${
-                  activePage === "dashboard" ? "active" : ""
-                }`}
-                onClick={() => setActivePage("dashboard")}
-              >
-                📊 Dashboard
-              </div>
-
-              <div
-                className={`menu-item ${
-                  activePage === "prediction" ? "active" : ""
-                }`}
-                onClick={() => setActivePage("prediction")}
-              >
-                🤖 Prediction
-              </div>
-
-              <div
-                className={`menu-item ${
-                  activePage === "analytics" ? "active" : ""
-                }`}
-                onClick={() => setActivePage("analytics")}
-              >
-                📈 Analytics
-              </div>
-
-              <div
-                className={`menu-item ${
-                  activePage === "settings" ? "active" : ""
-                }`}
-                onClick={() => setActivePage("settings")}
-              >
-                ⚙️ Settings
-              </div>
+              {[
+                ["dashboard", "📊 Dashboard"],
+                ["prediction", "🤖 Prediction"],
+                ["analytics", "📈 Analytics"],
+                ["settings", "⚙️ Settings"],
+              ].map(([page, label]) => (
+                <div
+                  key={page}
+                  className={`menu-item ${activePage === page ? "active" : ""}`}
+                  onClick={() => setActivePage(page)}
+                >
+                  {label}
+                </div>
+              ))}
 
               <div className="menu-item" onClick={handleLogout}>
-                🚪 <span>Logout</span>
+                🚪 Logout
               </div>
             </div>
 
@@ -641,7 +656,8 @@ function App() {
               Predictive Maintenance System
             </div>
           </aside>
-                     <main className="main-content">
+
+          <main className="main-content">
             {activePage === "dashboard" && (
               <>
                 <header className="header">
@@ -657,37 +673,20 @@ function App() {
                 </header>
 
                 <section className="stats">
-                  <div className="stat-card">
-                    <span>🌡️</span>
-                    <div>
-                      <p>Temperature</p>
-                      <h2>{temperature || "--"} °C</h2>
+                  {[
+                    ["🌡️", "Temperature", `${temperature || "--"} °C`],
+                    ["📳", "Vibration", vibration || "--"],
+                    ["💨", "Pressure", `${pressure || "--"} PSI`],
+                    ["⏱️", "Operating Hours", `${operatingHours || "--"} Hrs`],
+                  ].map(([icon, label, value]) => (
+                    <div className="stat-card" key={label}>
+                      <span>{icon}</span>
+                      <div>
+                        <p>{label}</p>
+                        <h2>{value}</h2>
+                      </div>
                     </div>
-                  </div>
-
-                  <div className="stat-card">
-                    <span>📳</span>
-                    <div>
-                      <p>Vibration</p>
-                      <h2>{vibration || "--"}</h2>
-                    </div>
-                  </div>
-
-                  <div className="stat-card">
-                    <span>💨</span>
-                    <div>
-                      <p>Pressure</p>
-                      <h2>{pressure || "--"} PSI</h2>
-                    </div>
-                  </div>
-
-                  <div className="stat-card">
-                    <span>⏱️</span>
-                    <div>
-                      <p>Operating Hours</p>
-                      <h2>{operatingHours || "--"} Hrs</h2>
-                    </div>
-                  </div>
+                  ))}
                 </section>
 
                 <section className="dashboard-grid">
@@ -702,11 +701,9 @@ function App() {
                         <label>🌡️ Temperature (°C)</label>
                         <input
                           type="number"
-                          placeholder="Enter temperature"
                           value={temperature}
-                          onChange={(e) =>
-                            setTemperature(e.target.value)
-                          }
+                          onChange={(e) => setTemperature(e.target.value)}
+                          placeholder="Enter temperature"
                         />
                       </div>
 
@@ -714,11 +711,9 @@ function App() {
                         <label>📳 Vibration</label>
                         <input
                           type="number"
-                          placeholder="Enter vibration"
                           value={vibration}
-                          onChange={(e) =>
-                            setVibration(e.target.value)
-                          }
+                          onChange={(e) => setVibration(e.target.value)}
+                          placeholder="Enter vibration"
                         />
                       </div>
 
@@ -726,11 +721,9 @@ function App() {
                         <label>💨 Pressure (PSI)</label>
                         <input
                           type="number"
-                          placeholder="Enter pressure"
                           value={pressure}
-                          onChange={(e) =>
-                            setPressure(e.target.value)
-                          }
+                          onChange={(e) => setPressure(e.target.value)}
+                          placeholder="Enter pressure"
                         />
                       </div>
 
@@ -738,11 +731,9 @@ function App() {
                         <label>⏱️ Operating Hours</label>
                         <input
                           type="number"
-                          placeholder="Enter operating hours"
                           value={operatingHours}
-                          onChange={(e) =>
-                            setOperatingHours(e.target.value)
-                          }
+                          onChange={(e) => setOperatingHours(e.target.value)}
+                          placeholder="Enter operating hours"
                         />
                       </div>
                     </div>
@@ -752,24 +743,18 @@ function App() {
                       onClick={predict}
                       disabled={loading}
                     >
-                      {loading
-                        ? "Analyzing..."
-                        : "🤖 Predict Machine Health"}
+                      {loading ? "Analyzing..." : "🤖 Predict Machine Health"}
                     </button>
                   </div>
 
                   <div className="card result-card">
                     <h2>AI Prediction Result</h2>
-                    <p className="subtitle">
-                      Machine health analysis
-                    </p>
+                    <p className="subtitle">Machine health analysis</p>
 
                     {result === null && (
                       <div className="empty-result">
                         <div className="empty-icon">🤖</div>
-                        <p>
-                          Enter machine data and run prediction
-                        </p>
+                        <p>Enter machine data and run prediction</p>
                       </div>
                     )}
 
@@ -777,13 +762,8 @@ function App() {
                       <div className="result healthy">
                         <div className="result-icon">✓</div>
                         <h2>Machine Healthy</h2>
-                        <p>
-                          Machine is operating normally.
-                          No maintenance required.
-                        </p>
-                        <div className="badge healthy-badge">
-                          ● HEALTHY
-                        </div>
+                        <p>{result.message}</p>
+                        <div className="badge healthy-badge">● HEALTHY</div>
                       </div>
                     )}
 
@@ -791,10 +771,7 @@ function App() {
                       <div className="result maintenance">
                         <div className="result-icon">!</div>
                         <h2>Maintenance Required</h2>
-                        <p>
-                          AI detected a potential machine failure
-                          risk. Maintenance is recommended.
-                        </p>
+                        <p>{result.message}</p>
                         <div className="badge maintenance-badge">
                           ● ATTENTION REQUIRED
                         </div>
@@ -805,14 +782,14 @@ function App() {
                       <div className="result error">
                         <div className="result-icon">⚠</div>
                         <h2>Prediction Failed</h2>
-                        <p>
-                          Unable to complete prediction.
-                          Please check the FastAPI server.
-                        </p>
+                        <p>Please check the FastAPI server.</p>
                       </div>
                     )}
                   </div>
                 </section>
+
+                {result && result !== "error" &&
+                  renderInsights(result.reasons, result.recommendations)}
               </>
             )}
 
@@ -821,10 +798,7 @@ function App() {
                 <div className="prediction-page-header">
                   <div>
                     <h1>🤖 Machine Prediction</h1>
-                    <p>
-                      View the latest AI machine health prediction
-                      and insights.
-                    </p>
+                    <p>Latest machine health prediction and insights.</p>
                   </div>
 
                   <div className="prediction-live-badge">
@@ -833,26 +807,12 @@ function App() {
                   </div>
                 </div>
 
-                {needsMaintenance && (
-                  <div className="maintenance-alert">
-                    <div className="alert-icon">⚠️</div>
-                    <div className="alert-content">
-                      <h3>Maintenance Required!</h3>
-                      <p>
-                        The AI has detected a potential machine
-                        health issue. Please inspect the machine.
-                      </p>
-                    </div>
-                  </div>
-                )}
-
                 {result === null ? (
                   <div className="prediction-empty-card">
                     <div className="prediction-empty-icon">🤖</div>
                     <h2>No Prediction Available</h2>
                     <p>
-                      Go to the Dashboard, enter machine sensor
-                      values, and run a prediction.
+                      Go to Dashboard, enter sensor values and run a prediction.
                     </p>
                     <button
                       className="go-dashboard-btn"
@@ -865,9 +825,7 @@ function App() {
                   <div className="prediction-empty-card">
                     <div className="prediction-empty-icon">⚠️</div>
                     <h2>Prediction Failed</h2>
-                    <p>
-                      Please check your backend server and try again.
-                    </p>
+                    <p>Check your backend server and try again.</p>
                     <button
                       className="go-dashboard-btn"
                       onClick={() => setActivePage("dashboard")}
@@ -876,75 +834,69 @@ function App() {
                     </button>
                   </div>
                 ) : (
-                  <div className="prediction-details-grid">
-                    <div
-                      className={`prediction-main-card ${
-                        isHealthy
-                          ? "prediction-healthy"
-                          : "prediction-warning"
-                      }`}
-                    >
-                      <div className="prediction-card-label">
-                        LATEST AI RESULT
+                  <>
+                    {needsMaintenance && (
+                      <div className="maintenance-alert">
+                        <div className="alert-icon">⚠️</div>
+                        <div className="alert-content">
+                          <h3>Maintenance Required!</h3>
+                          <p>{result.message}</p>
+                        </div>
                       </div>
+                    )}
 
-                      <div className="prediction-result-icon">
-                        {isHealthy ? "✓" : "!"}
-                      </div>
-
-                      <h2>
-                        {isHealthy
-                          ? "Machine Healthy"
-                          : "Maintenance Required"}
-                      </h2>
-
-                      <p>
-                        {isHealthy
-                          ? "The machine is currently operating within a healthy condition."
-                          : "The AI detected a potential machine failure risk."}
-                      </p>
-
+                    <div className="prediction-details-grid">
                       <div
-                        className={`prediction-status-pill ${
-                          isHealthy ? "healthy-pill" : "warning-pill"
+                        className={`prediction-main-card ${
+                          isHealthy ? "prediction-healthy" : "prediction-warning"
                         }`}
                       >
-                        ●{" "}
-                        {isHealthy
-                          ? "HEALTHY"
-                          : "ATTENTION REQUIRED"}
+                        <div className="prediction-card-label">
+                          LATEST AI RESULT
+                        </div>
+
+                        <div className="prediction-result-icon">
+                          {isHealthy ? "✓" : "!"}
+                        </div>
+
+                        <h2>
+                          {isHealthy ? "Machine Healthy" : "Maintenance Required"}
+                        </h2>
+
+                        <p>{result.message}</p>
+
+                        <div
+                          className={`prediction-status-pill ${
+                            isHealthy ? "healthy-pill" : "warning-pill"
+                          }`}
+                        >
+                          {isHealthy ? "● HEALTHY" : "● ATTENTION REQUIRED"}
+                        </div>
+                      </div>
+
+                      <div className="prediction-info-card">
+                        <h2>📊 Prediction Details</h2>
+
+                        {[
+                          ["🌡️ Temperature", `${temperature} °C`],
+                          ["📳 Vibration", vibration],
+                          ["💨 Pressure", `${pressure} PSI`],
+                          ["⏱️ Operating Hours", `${operatingHours} Hrs`],
+                          ["🕒 Prediction Time", lastPredictionTime || "--"],
+                        ].map(([label, value]) => (
+                          <div className="prediction-detail-row" key={label}>
+                            <span>{label}</span>
+                            <strong>{value}</strong>
+                          </div>
+                        ))}
                       </div>
                     </div>
 
-                    <div className="prediction-info-card">
-                      <h2>📊 Prediction Details</h2>
-
-                      <div className="prediction-detail-row">
-                        <span>🌡️ Temperature</span>
-                        <strong>{temperature || "--"} °C</strong>
-                      </div>
-
-                      <div className="prediction-detail-row">
-                        <span>📳 Vibration</span>
-                        <strong>{vibration || "--"}</strong>
-                      </div>
-
-                      <div className="prediction-detail-row">
-                        <span>💨 Pressure</span>
-                        <strong>{pressure || "--"} PSI</strong>
-                      </div>
-
-                      <div className="prediction-detail-row">
-                        <span>⏱️ Operating Hours</span>
-                        <strong>{operatingHours || "--"} Hrs</strong>
-                      </div>
-
-                      <div className="prediction-detail-row">
-                        <span>🕒 Prediction Time</span>
-                        <strong>{lastPredictionTime || "--"}</strong>
-                      </div>
-                    </div>
-                  </div>
+                    {renderInsights(
+                      result.reasons,
+                      result.recommendations
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -952,11 +904,9 @@ function App() {
             {activePage === "analytics" && (
               <div className="page-content">
                 <h1>📈 Analytics</h1>
-                <p>
-                  Machine prediction analytics and system overview.
-                </p>
+                <p>Machine prediction analytics and system overview.</p>
 
-                <div className="card">
+                <div className="card analytics-main-card">
                   <h2>Prediction Summary</h2>
 
                   <div className="summary-grid">
@@ -982,10 +932,7 @@ function App() {
 
                       {history.length > 0 && (
                         <div className="history-actions">
-                          <button
-                            className="download-btn"
-                            onClick={downloadCSV}
-                          >
+                          <button className="download-btn" onClick={downloadCSV}>
                             ⬇️ Download CSV
                           </button>
 
@@ -1002,37 +949,45 @@ function App() {
                     {history.length === 0 ? (
                       <p>No predictions made yet.</p>
                     ) : (
-                      <table className="history-table">
-                        <thead>
-                          <tr>
-                            <th>#</th>
-                            <th>Time</th>
-                            <th>Temperature</th>
-                            <th>Vibration</th>
-                            <th>Pressure</th>
-                            <th>Operating Hours</th>
-                            <th>Prediction</th>
-                          </tr>
-                        </thead>
-
-                        <tbody>
-                          {history.map((item, index) => (
-                            <tr key={`${item.time}-${index}`}>
-                              <td>{index + 1}</td>
-                              <td>{item.time}</td>
-                              <td>{item.temperature} °C</td>
-                              <td>{item.vibration}</td>
-                              <td>{item.pressure} PSI</td>
-                              <td>{item.operatingHours} Hrs</td>
-                              <td>
-                                {Number(item.prediction) === 0
-                                  ? "🟢 Healthy"
-                                  : "🔴 Maintenance Required"}
-                              </td>
+                      <div className="table-wrapper">
+                        <table className="history-table">
+                          <thead>
+                            <tr>
+                              <th>#</th>
+                              <th>Time</th>
+                              <th>Temperature</th>
+                              <th>Vibration</th>
+                              <th>Pressure</th>
+                              <th>Operating Hours</th>
+                              <th>Prediction</th>
+                              <th>Failure Reasons</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+
+                          <tbody>
+                            {history.map((item, index) => (
+                              <tr key={`${item.time}-${index}`}>
+                                <td>{index + 1}</td>
+                                <td>{item.time}</td>
+                                <td>{item.temperature} °C</td>
+                                <td>{item.vibration}</td>
+                                <td>{item.pressure} PSI</td>
+                                <td>{item.operatingHours} Hrs</td>
+                                <td>
+                                  {Number(item.prediction) === 0
+                                    ? "🟢 Healthy"
+                                    : "🔴 Maintenance Required"}
+                                </td>
+                                <td>
+                                  {item.reasons?.length
+                                    ? item.reasons.join(", ")
+                                    : "Not available"}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     )}
                   </div>
 
@@ -1072,9 +1027,7 @@ function App() {
                   <div className="setting-item">
                     <div>
                       <h3>System Status</h3>
-                      <p>
-                        Predictive Maintenance System is currently online.
-                      </p>
+                      <p>Predictive Maintenance System is currently running.</p>
                     </div>
                     <span className="online-badge">● Online</span>
                   </div>
@@ -1104,9 +1057,7 @@ function App() {
                   <div className="setting-item danger-setting">
                     <div>
                       <h3>Clear Prediction Data</h3>
-                      <p>
-                        Remove all saved prediction history from the system.
-                      </p>
+                      <p>Remove all saved prediction history.</p>
                     </div>
 
                     <button
